@@ -1,6 +1,8 @@
 package ws
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"log"
 	"sync"
@@ -10,6 +12,7 @@ import (
 )
 
 type Client struct {
+	ID       string
 	conn     *websocket.Conn
 	hub      *Hub
 	send     chan []byte
@@ -20,10 +23,17 @@ type Client struct {
 
 func NewClient(conn *websocket.Conn, hub *Hub) *Client {
 	return &Client{
+		ID:   generateClientID(),
 		conn: conn,
 		hub:  hub,
 		send: make(chan []byte, 256),
 	}
+}
+
+func generateClientID() string {
+	b := make([]byte, 8)
+	rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 func (c *Client) ReadPump() {
@@ -93,4 +103,20 @@ func (c *Client) Send(msg Message) error {
 	}
 	c.send <- data
 	return nil
+}
+
+func (c *Client) GetRoomID() string {
+	return c.roomID
+}
+
+func (c *Client) SetRoomID(roomID string) {
+	c.roomID = roomID
+}
+
+func (c *Client) GetPlayerID() string {
+	return c.playerID
+}
+
+func (c *Client) SetPlayerID(playerID string) {
+	c.playerID = playerID
 }
