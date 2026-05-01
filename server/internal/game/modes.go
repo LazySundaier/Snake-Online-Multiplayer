@@ -5,38 +5,6 @@ import (
 	"time"
 )
 
-type Game struct {
-	snakes    []Snake
-	teamScore int
-	settings  GameSettings
-	startTime time.Time
-}
-
-func NewGame(settings GameSettings) *Game {
-	return &Game{
-		snakes:    make([]Snake, 0),
-		teamScore: 0,
-		settings:  settings,
-		startTime: time.Now(),
-	}
-}
-
-func (g *Game) AddSnake(s Snake) {
-	g.snakes = append(g.snakes, s)
-}
-
-func (g *Game) GetSnakes() []Snake {
-	return g.snakes
-}
-
-func (g *Game) GetTeamScore() int {
-	return g.teamScore
-}
-
-func (g *Game) GetSettings() GameSettings {
-	return g.settings
-}
-
 type ModeHandler interface {
 	OnPlayerDied(game *Game, playerID string, killerID string)
 	OnFoodEaten(game *Game, playerID string, foodType FoodType)
@@ -116,14 +84,6 @@ type CoopMode struct {
 	teamScore int
 	startTime time.Time
 	duration  int
-}
-
-func NewCoopMode(duration int) *CoopMode {
-	return &CoopMode{
-		teamScore: 0,
-		startTime: time.Now(),
-		duration:  duration,
-	}
 }
 
 func (m *CoopMode) OnPlayerDied(game *Game, playerID string, killerID string) {
