@@ -40,6 +40,60 @@ func main() {
 	}
 	defer userManager.Close()
 
+	// 设置客户端断开连接时的清理逻辑
+	hub.OnUnregister = func(client *ws.Client) {
+		roomID := client.GetRoomID()
+		if roomID == "" {
+			return
+		}
+
+		r, err := manager.GetRoom(roomID)
+		if err != nil {
+			return
+		}
+
+		playerID := client.GetPlayerID()
+		if playerID == "" {
+			playerID = client.DeviceID
+		}
+
+		log.Printf("Client disconnected, removing player %s from room %s", playerID, roomID)
+
+		// 检查是否是房主
+		isHost := false
+		for _, p := range r.Players {
+			if (p.ID == playerID || p.DeviceID == playerID) && p.IsHost {
+				isHost = true
+				break
+			}
+		}
+
+		if isHost {
+			if r.Status == "waiting" || r.Status == "settlement" {
+				manager.DestroyRoom(roomID)
+			} else if r.Status == "playing" {
+				r.RemovePlayer(playerID)
+				if !r.TransferHost() {
+					manager.DestroyRoom(roomID)
+				} else {
+					r.BroadcastRoomState()
+				}
+			}
+		} else {
+			// 非房主离开
+			r.RemovePlayer(playerID)
+
+			// 检查房间是否为空
+			if r.GetPlayerCount() == 0 {
+				manager.DestroyRoom(roomID)
+			} else {
+				r.BroadcastRoomState()
+			}
+		}
+
+		manager.OnRoomChanged()
+	}
+
 	go hub.Run()
 
 	// CORS 中间件
@@ -130,6 +184,32 @@ func handleMessage(client *ws.Client, msg ws.Message, manager *room.Manager) {
 		if err := json.Unmarshal(msg.Data, &data); err == nil {
 			client.DeviceID = data.DeviceID
 			log.Printf("Client device ID set: %s", data.DeviceID)
+
+			room := manager.RestoreRoom(data.DeviceID)
+			if room != nil {
+				var playerID string
+				for _, p := range room.Players {
+					if p.DeviceID == data.DeviceID {
+						playerID = p.ID
+						break
+					}
+				}
+
+				if playerID != "" {
+					client.SetRoomID(room.ID)
+					client.SetPlayerID(playerID)
+
+					room.BroadcastRoomState()
+
+					if room.Status == "settlement" && room.Rankings != nil {
+						room.BroadcastGameOver(room.Rankings)
+					}
+
+					if room.Status == "playing" && room.Game != nil {
+						room.BroadcastGameState(room.Game.GetState())
+					}
+				}
+			}
 		}
 
 	case ws.MsgJoinRoom:
@@ -180,59 +260,151 @@ func handleMessage(client *ws.Client, msg ws.Message, manager *room.Manager) {
 		log.Printf("Player %s joined room %s successfully (isHost: %v)", data.Name, data.RoomID, isHost)
 
 	case ws.MsgLeaveRoom:
-		// 支持前端发送 roomId 参数
-		var data struct {
-			RoomID string `json:"roomId,omitempty"`
-		}
-		json.Unmarshal(msg.Data, &data)
-		
 		roomID := client.GetRoomID()
-		if roomID == "" && data.RoomID != "" {
-			roomID = data.RoomID
+		if roomID == "" {
+			return
 		}
-		
-		// 优先使用 DeviceID，然后是 client.ID
-		playerID := client.DeviceID
+
+		r, err := manager.GetRoom(roomID)
+		if err != nil {
+			return
+		}
+
+		playerID := client.GetPlayerID()
 		if playerID == "" {
-			playerID = client.GetPlayerID()
+			playerID = client.DeviceID
 		}
-		if playerID == "" {
-			playerID = client.ID
-		}
-		
-		log.Printf("Player leaving room %s (clientID: %s, deviceID: %s, playerID: %s)", roomID, client.ID, client.DeviceID, playerID)
-		
-		// 先清除客户端的房间ID，这样后续的广播不会发送到这个客户端
-		client.SetRoomID("")
-		client.SetPlayerID("")
-		
-		if roomID != "" {
-			if r, err := manager.GetRoom(roomID); err == nil {
-				r.RemovePlayer(playerID)
-				// 广播房间列表更新
-				manager.OnRoomChanged()
+
+		// Check if player is host
+		isHost := false
+		for _, p := range r.Players {
+			if (p.ID == playerID || p.DeviceID == playerID) && p.IsHost {
+				isHost = true
+				break
 			}
 		}
 
-	case ws.MsgUpdateSettings:
-		var settings game.GameSettings
-		json.Unmarshal(msg.Data, &settings)
+		if isHost {
+			if r.Status == "waiting" || r.Status == "settlement" {
+				// Destroy room
+				manager.DestroyRoom(roomID)
+			} else if r.Status == "playing" {
+				// Transfer host
+				r.RemovePlayer(playerID)
+				if !r.TransferHost() {
+					manager.DestroyRoom(roomID)
+				} else {
+					r.BroadcastRoomState()
+				}
+			}
+		} else {
+			r.RemovePlayer(playerID)
+			r.BroadcastRoomState()
+		}
 
-		if r, err := manager.GetRoom(client.GetRoomID()); err == nil {
-			r.UpdateSettings(settings, client.GetPlayerID())
+		client.SetRoomID("")
+		client.SetPlayerID("")
+		manager.OnRoomChanged()
+
+	case ws.MsgUpdateSettings:
+		var data struct {
+			game.GameSettings
+			RoomID string `json:"roomId"`
+		}
+		json.Unmarshal(msg.Data, &data)
+
+		roomID := client.GetRoomID()
+		if roomID == "" {
+			roomID = data.RoomID
+		}
+		playerID := client.GetPlayerID()
+		if playerID == "" {
+			playerID = client.DeviceID
+		}
+
+		log.Printf("UpdateSettings: roomID=%s, playerID=%s", roomID, playerID)
+		if r, err := manager.GetRoom(roomID); err == nil {
+			if err := r.UpdateSettings(data.GameSettings, playerID); err != nil {
+				log.Printf("UpdateSettings failed: %v", err)
+				sendError(client, 400, err.Error())
+			}
+		} else {
+			log.Printf("Room not found: %v", err)
 		}
 
 	case ws.MsgStartGame:
-		if r, err := manager.GetRoom(client.GetRoomID()); err == nil {
-			r.StartGame(client.GetPlayerID())
+		var data struct {
+			RoomID string `json:"roomId"`
+		}
+		json.Unmarshal(msg.Data, &data)
+
+		roomID := client.GetRoomID()
+		if roomID == "" {
+			roomID = data.RoomID
+		}
+		playerID := client.GetPlayerID()
+		if playerID == "" {
+			playerID = client.DeviceID
+		}
+
+		log.Printf("StartGame: roomID=%s, playerID=%s", roomID, playerID)
+		if r, err := manager.GetRoom(roomID); err == nil {
+			if err := r.StartGame(playerID); err != nil {
+				log.Printf("StartGame failed: %v", err)
+				sendError(client, 400, err.Error())
+			}
+		} else {
+			log.Printf("Room not found: %v", err)
 		}
 
 	case ws.MsgPlayerInput:
-		var dir game.Direction
-		json.Unmarshal(msg.Data, &dir)
+		var data struct {
+			game.Direction
+			RoomID string `json:"roomId"`
+		}
+		json.Unmarshal(msg.Data, &data)
 
-		if r, err := manager.GetRoom(client.GetRoomID()); err == nil {
-			r.HandleInput(client.GetPlayerID(), dir)
+		roomID := client.GetRoomID()
+		if roomID == "" {
+			roomID = data.RoomID
+		}
+		playerID := client.GetPlayerID()
+		if playerID == "" {
+			playerID = client.DeviceID
+		}
+
+		if r, err := manager.GetRoom(roomID); err == nil {
+			r.HandleInput(playerID, data.Direction)
+		}
+
+	case ws.MsgPlayerConfirm:
+		var data struct {
+			RoomID string `json:"roomId"`
+		}
+		if err := json.Unmarshal(msg.Data, &data); err != nil {
+			sendError(client, 400, "invalid message format")
+			return
+		}
+
+		roomID := client.GetRoomID()
+		if roomID == "" {
+			roomID = data.RoomID
+		}
+
+		playerID := client.GetPlayerID()
+		if playerID == "" {
+			playerID = client.DeviceID
+		}
+
+		r, err := manager.GetRoom(roomID)
+		if err != nil {
+			sendError(client, 404, "room not found")
+			return
+		}
+
+		if err := r.ConfirmReady(playerID); err != nil {
+			sendError(client, 400, err.Error())
+			return
 		}
 	}
 }
