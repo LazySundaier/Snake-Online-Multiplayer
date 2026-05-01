@@ -5,7 +5,16 @@ import { GameCanvas } from './components/Game/GameCanvas'
 import { HUD } from './components/Game/HUD'
 
 function App() {
-  const { currentPage } = useAppStore()
+  const currentPage = useAppStore(state => state.currentPage)
+  const roomState = useAppStore(state => state.roomState)
+  
+  console.log('Current page:', currentPage, 'Room state:', roomState)
+  
+  // 如果在房间页面但没有房间状态，返回大厅
+  if (currentPage === 'room' && !roomState) {
+    useAppStore.setState({ currentPage: 'lobby' })
+    return <Lobby />
+  }
   
   switch (currentPage) {
     case 'lobby':

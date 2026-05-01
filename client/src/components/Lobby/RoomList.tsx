@@ -1,27 +1,10 @@
-import { useState, useEffect } from 'react'
 import { Button } from '../Common/Button'
 import { useAppStore } from '../../store/appStore'
 import { useWebSocket } from '../../hooks/useWebSocket'
 
-interface RoomInfo {
-  id: string
-  players: number
-  maxPlayers: number
-  mode: string
-  host: string
-}
-
 export function RoomList() {
-  const [rooms, setRooms] = useState<RoomInfo[]>([])
-  const { playerName } = useAppStore()
+  const { roomList, playerName } = useAppStore()
   const { send } = useWebSocket()
-
-  useEffect(() => {
-    fetch('/api/rooms')
-      .then(res => res.json())
-      .then(data => setRooms(data))
-      .catch(console.error)
-  }, [])
 
   const handleJoin = (roomId: string) => {
     if (!playerName.trim()) {
@@ -42,12 +25,12 @@ export function RoomList() {
       </h2>
 
       <div className="flex flex-col gap-2 max-h-[300px] overflow-y-auto">
-        {rooms.length === 0 ? (
+        {!roomList || roomList.length === 0 ? (
           <p className="text-[#666] text-center font-mono">
             暂无等待中的房间
           </p>
         ) : (
-          rooms.map((room) => (
+          roomList.map((room) => (
             <div
               key={room.id}
               className="flex justify-between items-center p-3 border border-[#333] hover:border-[#00ff88] transition-colors"

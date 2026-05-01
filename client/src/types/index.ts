@@ -12,6 +12,14 @@ export interface RoomState {
   status: 'waiting' | 'playing' | 'finished'
 }
 
+export interface RoomInfo {
+  id: string
+  players: number
+  maxPlayers: number
+  mode: string
+  host: string
+}
+
 export interface GameSettings {
   mode: 'survival' | 'coop' | 'battle'
   maxPlayers: number

@@ -13,6 +13,7 @@ import (
 
 type Client struct {
 	ID       string
+	DeviceID string
 	conn     *websocket.Conn
 	hub      *Hub
 	send     chan []byte

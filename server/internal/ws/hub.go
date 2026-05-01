@@ -56,16 +56,38 @@ func (h *Hub) Run() {
 func (h *Hub) BroadcastToRoom(roomID string, msg Message) {
 	data, _ := json.Marshal(msg)
 	h.mu.RLock()
-	defer h.mu.RUnlock()
 
+	var clientsToSend []*Client
 	for client := range h.clients {
-		if client.roomID == roomID {
-			select {
-			case client.send <- data:
-			default:
-				close(client.send)
-				delete(h.clients, client)
-			}
+		if client.GetRoomID() == roomID {
+			clientsToSend = append(clientsToSend, client)
+		}
+	}
+	h.mu.RUnlock()
+
+	for _, client := range clientsToSend {
+		select {
+		case client.send <- data:
+		default:
+			// Client buffer full, skip
+		}
+	}
+}
+
+func (h *Hub) BroadcastToAll(msg Message) {
+	data, _ := json.Marshal(msg)
+	h.mu.RLock()
+	clients := make([]*Client, 0, len(h.clients))
+	for client := range h.clients {
+		clients = append(clients, client)
+	}
+	h.mu.RUnlock()
+
+	for _, client := range clients {
+		select {
+		case client.send <- data:
+		default:
+			// Client buffer full, skip
 		}
 	}
 }

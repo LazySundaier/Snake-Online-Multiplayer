@@ -5,17 +5,11 @@ import { Settings } from './Settings'
 import { Button } from '../Common/Button'
 
 export function Room() {
-  const { roomState } = useAppStore()
+  const roomState = useAppStore(state => state.roomState)
   const { send } = useWebSocket()
   
-  if (!roomState) {
-    return <div>加载中...</div>
-  }
-  
-  const isHost = roomState.players.some(p => p.isHost)
-  
   const handleStart = () => {
-    if (roomState.players.length < 2) {
+    if (!roomState || roomState.players.length < 2) {
       alert('至少需要 2 名玩家')
       return
     }
@@ -23,8 +17,26 @@ export function Room() {
   }
   
   const handleLeave = () => {
-    send('leave_room', {})
+    send('leave_room', { roomId: roomState?.id })
+    // 同时清除房间状态并跳转到大厅
+    useAppStore.setState({ 
+      roomState: null,
+      currentPage: 'lobby' 
+    })
   }
+  
+  // 如果没有房间状态，显示返回大厅按钮
+  if (!roomState) {
+    return (
+      <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center">
+        <Button onClick={() => useAppStore.setState({ currentPage: 'lobby' })}>
+          返回大厅
+        </Button>
+      </div>
+    )
+  }
+  
+  const isHost = roomState.players.some(p => p.isHost)
   
   return (
     <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center p-8">
