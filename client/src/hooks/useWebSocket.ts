@@ -1,10 +1,12 @@
 import { useEffect, useRef, useCallback } from 'react'
-import { Message } from '../types'
+import type { Message, RoomState } from '../types'
+import type { GameState } from '../game/types'
 import { useAppStore } from '../store/appStore'
 import { useGameStore } from '../store/gameStore'
 
 export function useWebSocket() {
   const wsRef = useRef<WebSocket | null>(null)
+  const connectRef = useRef<(() => void) | null>(null)
   const { setError } = useAppStore()
   
   const connect = useCallback(() => {
@@ -33,13 +35,17 @@ export function useWebSocket() {
     
     ws.onclose = () => {
       console.log('WebSocket disconnected')
-      setTimeout(connect, 3000)
+      setTimeout(() => connectRef.current?.(), 3000)
     }
     
     wsRef.current = ws
   }, [setError])
   
-  const send = useCallback((type: string, data: any) => {
+  useEffect(() => {
+    connectRef.current = connect
+  }, [connect])
+  
+  const send = useCallback((type: string, data: Record<string, unknown>) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       const message: Message = {
         type,
@@ -66,23 +72,23 @@ export function useWebSocket() {
 }
 
 function handleMessage(message: Message) {
-  const { setRoomState, setError, setPage } = useAppStore.getState()
+  const { setRoomState, setError } = useAppStore.getState()
   const { setGameState } = useGameStore.getState()
   
   switch (message.type) {
     case 'room_state':
-      setRoomState(message.data)
+      setRoomState(message.data as unknown as RoomState)
       break
       
     case 'game_state':
-      setGameState(message.data)
+      setGameState(message.data as unknown as GameState)
       break
       
     case 'game_over':
       break
       
     case 'error':
-      setError(message.data.message)
+      setError(message.data.message as string)
       break
   }
 }

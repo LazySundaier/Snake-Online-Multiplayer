@@ -22,6 +22,6 @@ export interface GameSettings {
 
 export interface Message {
   type: string
-  data: any
+  data: Record<string, unknown>
   timestamp: number
 }
