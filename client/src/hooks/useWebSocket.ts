@@ -85,7 +85,7 @@ export function useWebSocket() {
 }
 
 function handleMessage(message: Message) {
-  console.log('Received message:', message)
+  console.log('Received message:', message.type, message.data)
   const { setRoomState, setError, setPage, setRoomList } = useAppStore.getState()
   const { setGameState, setMyPlayerId } = useGameStore.getState()
   
@@ -95,12 +95,14 @@ function handleMessage(message: Message) {
       const roomData = message.data as unknown as RoomState
       
       if (roomData.status === 'destroyed') {
+        console.log('Room destroyed, returning to lobby')
         setRoomState(null)
         useGameStore.getState().resetGame()
         setPage('lobby')
         return
       }
       
+      console.log('Updating room state with players:', roomData.players)
       setRoomState(roomData)
       
       if (roomData.status === 'settlement') {
@@ -120,6 +122,7 @@ function handleMessage(message: Message) {
       break
       
     case 'game_state':
+      console.log('Setting game state:', message.data)
       setGameState(message.data as unknown as GameState)
       setPage('game')
       const deviceId = getDeviceId()

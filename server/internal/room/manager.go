@@ -170,6 +170,7 @@ func (r *Room) RemovePlayer(playerID string) {
 	if len(r.Players) == 0 {
 		r.Status = "finished"
 		r.db.Exec("UPDATE rooms SET status = ? WHERE id = ?", "finished", r.ID)
+		log.Printf("RemovePlayer: room %s is empty, status set to finished", r.ID)
 		return
 	}
 
@@ -177,9 +178,12 @@ func (r *Room) RemovePlayer(playerID string) {
 	if !r.Players[0].IsHost {
 		r.Players[0].IsHost = true
 		r.db.Exec("UPDATE room_players SET is_host = ? WHERE room_id = ? AND client_id = ?", true, r.ID, r.Players[0].ID)
+		log.Printf("RemovePlayer: host transferred to player %s", r.Players[0].ID)
 	}
 
+	log.Printf("RemovePlayer: calling broadcastRoomState for room %s with %d players", r.ID, len(r.Players))
 	r.broadcastRoomState()
+	log.Printf("RemovePlayer: broadcastRoomState completed for room %s", r.ID)
 }
 
 func (r *Room) GetPlayerCount() int {
@@ -404,11 +408,14 @@ func (r *Room) GetState() map[string]interface{} {
 }
 
 func (r *Room) notifyAllReturnToLobby() {
+	log.Printf("notifyAllReturnToLobby called for room %s", r.ID)
 	msg := ws.Message{
 		Type: ws.MsgRoomState,
 		Data: json.RawMessage(`{"status":"destroyed"}`),
 	}
+	log.Printf("notifyAllReturnToLobby: broadcasting destroyed message to room %s", r.ID)
 	r.hub.BroadcastToRoom(r.ID, msg)
+	log.Printf("notifyAllReturnToLobby: completed for room %s", r.ID)
 }
 
 func (r *Room) TransferHost() bool {
@@ -563,13 +570,17 @@ func (m *Manager) GetRoomList() []map[string]interface{} {
 }
 
 func (m *Manager) DestroyRoom(roomID string) {
+	log.Printf("DestroyRoom called for room %s", roomID)
 	m.mu.Lock()
 
 	room, exists := m.rooms[roomID]
 	if !exists {
+		log.Printf("DestroyRoom: room %s not found in memory", roomID)
 		m.mu.Unlock()
 		return
 	}
+
+	log.Printf("DestroyRoom: room %s found, players: %d, status: %s", roomID, len(room.Players), room.Status)
 
 	// Clear room_id for all users in this room
 	m.db.Exec("UPDATE users SET room_id = NULL WHERE room_id = ?", roomID)
@@ -585,6 +596,7 @@ func (m *Manager) DestroyRoom(roomID string) {
 
 	m.mu.Unlock()
 
+	log.Printf("DestroyRoom: calling notifyAllReturnToLobby for room %s", roomID)
 	// Notify all clients in room
 	room.notifyAllReturnToLobby()
 

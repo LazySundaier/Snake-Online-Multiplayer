@@ -2,6 +2,7 @@ package ws
 
 import (
 	"encoding/json"
+	"log"
 	"sync"
 )
 
@@ -69,11 +70,15 @@ func (h *Hub) BroadcastToRoom(roomID string, msg Message) {
 	}
 	h.mu.RUnlock()
 
+	log.Printf("BroadcastToRoom: room=%s, message type=%s, found %d clients", roomID, msg.Type, len(clientsToSend))
 	for _, client := range clientsToSend {
+		log.Printf("BroadcastToRoom: sending to client %s (device: %s)", client.ID, client.DeviceID)
 		select {
 		case client.send <- data:
+			log.Printf("BroadcastToRoom: sent to client %s", client.ID)
 		default:
 			// Client buffer full, skip
+			log.Printf("BroadcastToRoom: client %s buffer full, skipping", client.ID)
 		}
 	}
 }

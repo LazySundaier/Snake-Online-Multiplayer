@@ -2,6 +2,7 @@ import { useGameStore } from '../../store/gameStore'
 import { useAppStore } from '../../store/appStore'
 import { useWebSocket } from '../../hooks/useWebSocket'
 import { Button } from '../Common/Button'
+import { getDeviceId } from '../../utils/deviceId'
 
 export function SettlementOverlay() {
   const { rankings, myPlayerId } = useGameStore()
@@ -12,12 +13,18 @@ export function SettlementOverlay() {
     return null
   }
   
-  const myPlayer = roomState.players.find(p => p.id === myPlayerId || p.deviceId === myPlayerId)
+  const deviceId = getDeviceId()
+  const myPlayer = roomState.players.find(p => p.id === deviceId || p.deviceId === deviceId)
+  const isHost = myPlayer?.isHost ?? false
   const isConfirmed = myPlayer?.isReady ?? false
   const allConfirmed = roomState.players.every(p => p.isReady)
   
   const handleConfirm = () => {
     send('player_confirm', { roomId: roomState.id })
+  }
+  
+  const handleStart = () => {
+    send('start_game', { roomId: roomState.id })
   }
   
   return (
@@ -65,6 +72,14 @@ export function SettlementOverlay() {
             size="lg"
           >
             确认
+          </Button>
+        ) : isHost && allConfirmed ? (
+          <Button
+            onClick={handleStart}
+            className="w-full"
+            size="lg"
+          >
+            开始游戏
           </Button>
         ) : (
           <div className="text-center text-[#00ff88] font-mono">

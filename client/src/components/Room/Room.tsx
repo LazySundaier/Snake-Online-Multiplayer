@@ -24,12 +24,10 @@ export function Room() {
   }
   
   const handleLeave = () => {
+    console.log('Sending leave_room message')
     send('leave_room', { roomId: roomState?.id })
-    // 同时清除房间状态并跳转到大厅
-    useAppStore.setState({ 
-      roomState: null,
-      currentPage: 'lobby' 
-    })
+    // 不要立即清除状态，等待服务器的destroyed通知
+    // 服务器会发送destroyed通知，客户端收到后会自动跳转到大厅
   }
   
   // 如果没有房间状态，显示返回大厅按钮

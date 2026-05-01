@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 
 	"snake-server/internal/config"
 	"snake-server/internal/game"
@@ -43,12 +45,15 @@ func main() {
 	// 设置客户端断开连接时的清理逻辑
 	hub.OnUnregister = func(client *ws.Client) {
 		roomID := client.GetRoomID()
+		log.Printf("OnUnregister called for client %s (device: %s), roomID: %s", client.ID, client.DeviceID, roomID)
 		if roomID == "" {
+			log.Printf("OnUnregister: client %s not in any room, skipping", client.ID)
 			return
 		}
 
 		r, err := manager.GetRoom(roomID)
 		if err != nil {
+			log.Printf("OnUnregister: room %s not found, error: %v", roomID, err)
 			return
 		}
 
@@ -68,12 +73,17 @@ func main() {
 			}
 		}
 
+		log.Printf("OnUnregister: player %s isHost=%v, room status=%s", playerID, isHost, r.Status)
+
 		if isHost {
 			if r.Status == "waiting" || r.Status == "settlement" {
+				log.Printf("OnUnregister: host leaving in %s state, destroying room %s", r.Status, roomID)
 				manager.DestroyRoom(roomID)
 			} else if r.Status == "playing" {
+				log.Printf("OnUnregister: host leaving in playing state, transferring host in room %s", roomID)
 				r.RemovePlayer(playerID)
 				if !r.TransferHost() {
+					log.Printf("OnUnregister: no one to transfer host to, destroying room %s", roomID)
 					manager.DestroyRoom(roomID)
 				} else {
 					r.BroadcastRoomState()
@@ -81,12 +91,15 @@ func main() {
 			}
 		} else {
 			// 非房主离开
+			log.Printf("OnUnregister: non-host player %s leaving room %s", playerID, roomID)
 			r.RemovePlayer(playerID)
 
 			// 检查房间是否为空
 			if r.GetPlayerCount() == 0 {
+				log.Printf("OnUnregister: room %s is empty, destroying", roomID)
 				manager.DestroyRoom(roomID)
 			} else {
+				log.Printf("OnUnregister: room %s has %d players remaining, broadcasting state", roomID, r.GetPlayerCount())
 				r.BroadcastRoomState()
 			}
 		}
@@ -166,6 +179,34 @@ func main() {
 			}
 		}()
 	})
+
+	// 静态文件服务（生产环境）
+	publicDir := "./public"
+	if _, err := os.Stat(publicDir); err == nil {
+		log.Printf("Serving static files from %s", publicDir)
+		
+		// 处理静态文件
+		http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			// 如果是API或WebSocket请求，跳过
+			if r.URL.Path == "/ws" || r.URL.Path == "/health" {
+				return
+			}
+			if len(r.URL.Path) >= 4 && r.URL.Path[:4] == "/api" {
+				return
+			}
+			
+			// 尝试提供静态文件
+			path := filepath.Join(publicDir, r.URL.Path)
+			
+			// 检查文件是否存在
+			if _, err := os.Stat(path); os.IsNotExist(err) {
+				// 对于SPA，返回index.html
+				path = filepath.Join(publicDir, "index.html")
+			}
+			
+			http.ServeFile(w, r, path)
+		})
+	}
 
 	log.Printf("Server starting on %s", cfg.Port)
 	if err := http.ListenAndServe(cfg.Port, nil); err != nil {
@@ -261,12 +302,15 @@ func handleMessage(client *ws.Client, msg ws.Message, manager *room.Manager) {
 
 	case ws.MsgLeaveRoom:
 		roomID := client.GetRoomID()
+		log.Printf("MsgLeaveRoom: client %s (device: %s), roomID: %s", client.ID, client.DeviceID, roomID)
 		if roomID == "" {
+			log.Printf("MsgLeaveRoom: client %s not in any room, skipping", client.ID)
 			return
 		}
 
 		r, err := manager.GetRoom(roomID)
 		if err != nil {
+			log.Printf("MsgLeaveRoom: room %s not found, error: %v", roomID, err)
 			return
 		}
 
@@ -284,26 +328,34 @@ func handleMessage(client *ws.Client, msg ws.Message, manager *room.Manager) {
 			}
 		}
 
+		log.Printf("MsgLeaveRoom: player %s isHost=%v, room status=%s", playerID, isHost, r.Status)
+
 		if isHost {
 			if r.Status == "waiting" || r.Status == "settlement" {
 				// Destroy room
+				log.Printf("MsgLeaveRoom: host leaving in %s state, destroying room %s", r.Status, roomID)
 				manager.DestroyRoom(roomID)
 			} else if r.Status == "playing" {
 				// Transfer host
+				log.Printf("MsgLeaveRoom: host leaving in playing state, transferring host in room %s", roomID)
 				r.RemovePlayer(playerID)
 				if !r.TransferHost() {
+					log.Printf("MsgLeaveRoom: no one to transfer host to, destroying room %s", roomID)
 					manager.DestroyRoom(roomID)
 				} else {
 					r.BroadcastRoomState()
 				}
 			}
 		} else {
+			log.Printf("MsgLeaveRoom: non-host player %s leaving room %s", playerID, roomID)
 			r.RemovePlayer(playerID)
 
 			// 检查房间是否为空
 			if r.GetPlayerCount() == 0 {
+				log.Printf("MsgLeaveRoom: room %s is empty, destroying", roomID)
 				manager.DestroyRoom(roomID)
 			} else {
+				log.Printf("MsgLeaveRoom: room %s has %d players remaining, broadcasting state", roomID, r.GetPlayerCount())
 				r.BroadcastRoomState()
 			}
 		}

@@ -42,7 +42,18 @@ export class GameRenderer {
   }
   
   drawSnake(snake: Snake) {
-    if (!snake.alive) return
+    // Debug logging
+    console.log(`Drawing snake ${snake.id}: alive=${snake.alive}, body length=${snake.body?.length}, color=${snake.color}`)
+    
+    if (!snake.alive) {
+      console.log(`Snake ${snake.id} is dead, skipping`)
+      return
+    }
+    
+    if (!snake.body || snake.body.length === 0) {
+      console.log(`Snake ${snake.id} has no body, skipping`)
+      return
+    }
     
     snake.body.forEach((segment, index) => {
       const x = segment.x * this.cellSize
@@ -163,6 +174,14 @@ export class GameRenderer {
     state.snakes.forEach(snake => {
       this.drawSnake(snake)
     })
+    
+    // Debug logging
+    if (state.snakes.length === 0) {
+      console.warn('No snakes in game state')
+    } else {
+      const aliveSnakes = state.snakes.filter(s => s.alive)
+      console.log(`Rendering ${state.snakes.length} snakes (${aliveSnakes.length} alive), ${state.food?.length || 0} food items`)
+    }
   }
   
   private adjustColor(color: string, amount: number): string {

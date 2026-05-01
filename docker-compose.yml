@@ -1,0 +1,13 @@
+version: '3.8'
+
+services:
+  snake-game:
+    build: .
+    ports:
+      - "8080:8080"
+    volumes:
+      - snake-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  snake-data:

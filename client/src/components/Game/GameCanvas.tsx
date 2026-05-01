@@ -8,6 +8,7 @@ import { SettlementOverlay } from './SettlementOverlay'
 export function GameCanvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const rendererRef = useRef<GameRenderer | null>(null)
+  const animFrameRef = useRef<number | null>(null)
   const { gameState } = useGameStore()
   const { isSpectating: _isSpectating } = useGame()
   
@@ -27,12 +28,25 @@ export function GameCanvas() {
   useEffect(() => {
     if (!rendererRef.current || !gameState) return
     
+    // Cancel previous animation frame
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current)
+    }
+    
     const render = () => {
       rendererRef.current!.render(gameState)
-      requestAnimationFrame(render)
+      animFrameRef.current = requestAnimationFrame(render)
     }
     
     render()
+    
+    // Cleanup function
+    return () => {
+      if (animFrameRef.current) {
+        cancelAnimationFrame(animFrameRef.current)
+        animFrameRef.current = null
+      }
+    }
   }, [gameState])
   
   return (
