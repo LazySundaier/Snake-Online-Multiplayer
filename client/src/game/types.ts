@@ -16,6 +16,18 @@ export interface Snake {
   direction: Direction
   score: number
   alive: boolean
+  speed: number
+  inputReceived: boolean
+  kills: number
+}
+
+export interface PlayerRank {
+  playerId: string
+  name: string
+  score: number
+  alive: boolean
+  kills: number
+  rank: number
 }
 
 export interface Food {

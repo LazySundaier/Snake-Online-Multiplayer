@@ -38,7 +38,7 @@ export function useGame() {
     
     if (direction) {
       e.preventDefault()
-      send('player_input', direction)
+      send('player_input', { ...direction, roomId: roomState?.id })
     }
   }, [myPlayerId, roomState, send])
   

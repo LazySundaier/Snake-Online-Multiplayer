@@ -1,5 +1,6 @@
 import type { GameSettings } from '../../types'
 import { useWebSocket } from '../../hooks/useWebSocket'
+import { useAppStore } from '../../store/appStore'
 
 interface SettingsProps {
   settings: GameSettings
@@ -8,12 +9,13 @@ interface SettingsProps {
 
 export function Settings({ settings, isHost }: SettingsProps) {
   const { send } = useWebSocket()
+  const roomState = useAppStore(state => state.roomState)
   
   const handleChange = (key: keyof GameSettings, value: string | number) => {
-    if (!isHost) return
+    if (!isHost || !roomState?.id) return
     
     const newSettings = { ...settings, [key]: value }
-    send('update_settings', newSettings)
+    send('update_settings', { ...newSettings, roomId: roomState.id })
   }
   
   return (

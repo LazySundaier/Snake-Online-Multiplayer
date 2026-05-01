@@ -12,10 +12,11 @@ func NewSnake(id, name, color string, startPos Position) *Snake {
 			{X: startPos.X - 1, Y: startPos.Y},
 			{X: startPos.X - 2, Y: startPos.Y},
 		},
-		Direction: Direction{X: 1, Y: 0},
-		Score:     0,
-		Alive:     true,
-		Speed:     150, // ms
+		Direction:     Direction{X: 0, Y: 0},
+		Score:         0,
+		Alive:         true,
+		Speed:         150, // ms
+		InputReceived: false,
 	}
 }
 
@@ -25,6 +26,7 @@ func (s *Snake) SetDirection(d Direction) error {
 		return fmt.Errorf("cannot reverse direction")
 	}
 	s.Direction = d
+	s.InputReceived = true
 	return nil
 }
 

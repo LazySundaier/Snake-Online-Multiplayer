@@ -13,14 +13,16 @@ type Position struct {
 }
 
 type Snake struct {
-	ID        string     `json:"id"`
-	Name      string     `json:"name"`
-	Color     string     `json:"color"`
-	Body      []Position `json:"body"`
-	Direction Direction  `json:"direction"`
-	Score     int        `json:"score"`
-	Alive     bool       `json:"alive"`
-	Speed     int        `json:"speed"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Color         string     `json:"color"`
+	Body          []Position `json:"body"`
+	Direction     Direction  `json:"direction"`
+	Score         int        `json:"score"`
+	Alive         bool       `json:"alive"`
+	Speed         int        `json:"speed"`
+	InputReceived bool       `json:"inputReceived"`
+	Kills         int        `json:"kills"`
 }
 
 type FoodType string
@@ -74,5 +76,6 @@ type PlayerRank struct {
 	Name     string `json:"name"`
 	Score    int    `json:"score"`
 	Alive    bool   `json:"alive"`
+	Kills    int    `json:"kills"`
 	Rank     int    `json:"rank"`
 }

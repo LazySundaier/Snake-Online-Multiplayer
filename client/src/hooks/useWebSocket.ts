@@ -1,13 +1,12 @@
 import { useEffect, useRef, useCallback } from 'react'
 import type { Message, RoomState, RoomInfo } from '../types'
-import type { GameState } from '../game/types'
+import type { GameState, PlayerRank } from '../game/types'
 import { useAppStore } from '../store/appStore'
 import { useGameStore } from '../store/gameStore'
 import { getDeviceId } from '../utils/deviceId'
 
 // 全局 WebSocket 单例
 let globalWs: WebSocket | null = null
-let globalConnectPromise: Promise<void> | null = null
 
 function getOrCreateWebSocket(): WebSocket {
   if (globalWs && globalWs.readyState === WebSocket.OPEN) {
@@ -88,13 +87,31 @@ export function useWebSocket() {
 function handleMessage(message: Message) {
   console.log('Received message:', message)
   const { setRoomState, setError, setPage, setRoomList } = useAppStore.getState()
-  const { setGameState } = useGameStore.getState()
+  const { setGameState, setMyPlayerId } = useGameStore.getState()
   
   switch (message.type) {
     case 'room_state':
       console.log('Setting room state:', message.data)
-      setRoomState(message.data as unknown as RoomState)
-      setPage('room')
+      const roomData = message.data as unknown as RoomState
+      
+      if (roomData.status === 'destroyed') {
+        setRoomState(null)
+        useGameStore.getState().resetGame()
+        setPage('lobby')
+        return
+      }
+      
+      setRoomState(roomData)
+      
+      if (roomData.status === 'settlement') {
+        // Already in settlement, overlay will show
+      } else if (roomData.status === 'waiting') {
+        // Reset game state and go to room page
+        useGameStore.getState().resetGame()
+        setPage('room')
+      } else if (roomData.status === 'playing') {
+        setPage('game')
+      }
       break
       
     case 'room_list':
@@ -104,9 +121,16 @@ function handleMessage(message: Message) {
       
     case 'game_state':
       setGameState(message.data as unknown as GameState)
+      setPage('game')
+      const deviceId = getDeviceId()
+      setMyPlayerId(deviceId)
       break
       
     case 'game_over':
+      console.log('Game over:', message.data)
+      const rankings = message.data as unknown as PlayerRank[]
+      useGameStore.getState().setRankings(rankings)
+      useGameStore.getState().setIsSettling(true)
       break
       
     case 'error':

@@ -3,17 +3,24 @@ import { useWebSocket } from '../../hooks/useWebSocket'
 import { PlayerList } from './PlayerList'
 import { Settings } from './Settings'
 import { Button } from '../Common/Button'
+import { getDeviceId } from '../../utils/deviceId'
 
 export function Room() {
   const roomState = useAppStore(state => state.roomState)
   const { send } = useWebSocket()
   
   const handleStart = () => {
-    if (!roomState || roomState.players.length < 2) {
-      alert('至少需要 2 名玩家')
+    if (!roomState) {
       return
     }
-    send('start_game', {})
+    
+    const canStart = roomState.players.length >= 2 && 
+                     roomState.players.every(p => p.isReady)
+    
+    if (!canStart) {
+      return
+    }
+    send('start_game', { roomId: roomState.id })
   }
   
   const handleLeave = () => {
@@ -36,7 +43,11 @@ export function Room() {
     )
   }
   
-  const isHost = roomState.players.some(p => p.isHost)
+  const deviceId = getDeviceId()
+  const myPlayer = roomState.players.find(p => p.id === deviceId || p.deviceId === deviceId)
+  const isHost = myPlayer?.isHost ?? false
+  const canStart = roomState.players.length >= 2 && 
+                   roomState.players.every(p => p.isReady)
   
   return (
     <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center p-8">
@@ -57,9 +68,26 @@ export function Room() {
           isHost={isHost} 
         />
         
-        {isHost && (
-          <Button size="lg" onClick={handleStart}>
-            开始游戏
+        {isHost ? (
+          <Button 
+            size="lg" 
+            onClick={handleStart}
+            disabled={!canStart}
+            className="w-full"
+          >
+            {roomState.players.some(p => !p.isReady) 
+              ? '等待所有玩家准备' 
+              : '开始游戏'}
+          </Button>
+        ) : (
+          <Button 
+            size="lg" 
+            onClick={() => send('player_confirm', { roomId: roomState.id })}
+            disabled={myPlayer?.isReady}
+            className="w-full"
+            variant={myPlayer?.isReady ? 'secondary' : 'primary'}
+          >
+            {myPlayer?.isReady ? '已准备' : '准备'}
           </Button>
         )}
       </div>

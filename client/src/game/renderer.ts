@@ -157,8 +157,8 @@ export class GameRenderer {
     this.clear()
     this.drawGrid(state.snakes[0]?.body.length > 0 ? 20 : 20) // TODO: 从设置获取
     
-    state.obstacles.forEach(obs => this.drawObstacle(obs))
-    state.food.forEach(f => this.drawFood(f))
+    state.obstacles?.forEach(obs => this.drawObstacle(obs))
+    state.food?.forEach(f => this.drawFood(f))
     
     state.snakes.forEach(snake => {
       this.drawSnake(snake)

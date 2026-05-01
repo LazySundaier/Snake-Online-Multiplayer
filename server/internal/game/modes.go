@@ -40,17 +40,15 @@ func (m *SurvivalMode) OnFoodEaten(game *Game, playerID string, foodType FoodTyp
 
 func (m *SurvivalMode) CheckGameEnd(game *Game) (bool, string) {
 	aliveCount := 0
-	var lastAlive string
 
 	for _, s := range game.snakes {
 		if s.Alive {
 			aliveCount++
-			lastAlive = s.ID
 		}
 	}
 
-	if aliveCount <= 1 {
-		return true, lastAlive
+	if aliveCount == 0 {
+		return true, "all_dead"
 	}
 	return false, ""
 }
@@ -63,6 +61,7 @@ func (m *SurvivalMode) CalculateRankings(game *Game) []PlayerRank {
 			Name:     s.Name,
 			Score:    s.Score,
 			Alive:    s.Alive,
+			Kills:    s.Kills,
 		}
 	}
 
@@ -143,6 +142,7 @@ func (m *CoopMode) CalculateRankings(game *Game) []PlayerRank {
 			Name:     s.Name,
 			Score:    game.teamScore,
 			Alive:    s.Alive,
+			Kills:    s.Kills,
 			Rank:     1,
 		}
 	}
@@ -186,17 +186,15 @@ func (m *BattleMode) OnFoodEaten(game *Game, playerID string, foodType FoodType)
 
 func (m *BattleMode) CheckGameEnd(game *Game) (bool, string) {
 	aliveCount := 0
-	var lastAlive string
 
 	for _, s := range game.snakes {
 		if s.Alive {
 			aliveCount++
-			lastAlive = s.ID
 		}
 	}
 
-	if aliveCount <= 1 {
-		return true, lastAlive
+	if aliveCount == 0 {
+		return true, "all_dead"
 	}
 	return false, ""
 }
