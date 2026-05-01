@@ -7,6 +7,7 @@ import (
 	"log"
 	"math/rand"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +23,7 @@ type Player struct {
 	Name     string `json:"name"`
 	Color    string `json:"color"`
 	IsHost   bool   `json:"isHost"`
+	IsReady  bool   `json:"isReady"`
 }
 
 var playerColors = []string{
@@ -38,6 +40,7 @@ func NewPlayer(clientID, deviceID, name string, isHost bool, colorIndex int) *Pl
 		Name:     name,
 		Color:    playerColors[colorIndex%len(playerColors)],
 		IsHost:   isHost,
+		IsReady:  isHost, // 房主自动设置为已准备
 	}
 }
 
@@ -46,8 +49,9 @@ type Room struct {
 	Settings  game.GameSettings
 	Players   []*Player
 	Game      *game.Game
-	Status    string // waiting, playing, finished
+	Status    string // waiting, playing, settlement
 	CreatedAt time.Time
+	Rankings  []game.PlayerRank
 
 	hub *ws.Hub
 	db  *sql.DB
@@ -104,17 +108,24 @@ func (r *Room) AddPlayer(player *Player) error {
 		}
 	}
 
+	// 房主自动设置为已准备
+	if player.IsHost {
+		player.IsReady = true
+	}
+
 	r.Players = append(r.Players, player)
 	log.Printf("Player added to room %s, now %d players", r.ID, len(r.Players))
 
 	// 保存玩家到数据库
 	_, err := r.db.Exec(
-		"INSERT INTO room_players (room_id, client_id, device_id, username, color, is_host, joined_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		r.ID, player.ID, player.DeviceID, player.Name, player.Color, player.IsHost, time.Now(),
+		"INSERT INTO room_players (room_id, client_id, device_id, username, color, is_host, is_ready, joined_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		r.ID, player.ID, player.DeviceID, player.Name, player.Color, player.IsHost, player.IsReady, time.Now(),
 	)
 	if err != nil {
 		log.Printf("Error saving player to database: %v", err)
 	}
+
+	r.db.Exec("UPDATE users SET room_id = ? WHERE device_id = ?", r.ID, player.DeviceID)
 
 	r.broadcastRoomState()
 	return nil
@@ -128,9 +139,11 @@ func (r *Room) RemovePlayer(playerID string) {
 	log.Printf("Current players: %d", len(r.Players))
 
 	found := false
+	var removedDeviceID string
 	for i, p := range r.Players {
 		log.Printf("Checking player %d: ID=%s, DeviceID=%s", i, p.ID, p.DeviceID)
 		if p.ID == playerID || p.DeviceID == playerID {
+			removedDeviceID = p.DeviceID
 			r.Players = append(r.Players[:i], r.Players[i+1:]...)
 			found = true
 			log.Printf("Player removed, now %d players", len(r.Players))
@@ -149,11 +162,13 @@ func (r *Room) RemovePlayer(playerID string) {
 		log.Printf("Error removing player from database: %v", err)
 	}
 
-	// 如果房间为空，删除房间
+	if removedDeviceID != "" {
+		r.db.Exec("UPDATE users SET room_id = NULL WHERE device_id = ?", removedDeviceID)
+	}
+
+	// 如果房间为空，标记为finished但不销毁（由调用方决定）
 	if len(r.Players) == 0 {
 		r.Status = "finished"
-		r.db.Exec("UPDATE rooms SET status = ? WHERE id = ?", "finished", r.ID)
-		r.broadcastRoomState()
 		return
 	}
 
@@ -222,16 +237,38 @@ func (r *Room) StartGame(playerID string) error {
 	}
 
 	r.Game.OnGameOver = func(rankings []game.PlayerRank) {
-		r.Status = "finished"
-		r.db.Exec("UPDATE rooms SET status = ? WHERE id = ?", "finished", r.ID)
+		r.Status = "settlement"
+		r.Rankings = rankings
+		r.db.Exec("UPDATE rooms SET status = ? WHERE id = ?", "settlement", r.ID)
 		r.broadcastGameOver(rankings)
+		r.broadcastRoomState()
 	}
 
 	r.Game.Start()
 	r.Status = "playing"
 	r.db.Exec("UPDATE rooms SET status = ? WHERE id = ?", "playing", r.ID)
+	r.broadcastRoomState()
+
+	// 启动游戏循环
+	go r.gameLoop()
 
 	return nil
+}
+
+func (r *Room) gameLoop() {
+	ticker := time.NewTicker(150 * time.Millisecond)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		r.mu.Lock()
+		if r.Game == nil || r.Status != "playing" {
+			r.mu.Unlock()
+			return
+		}
+		log.Printf("Game loop tick for room %s, status: %s", r.ID, r.Status)
+		r.Game.Update()
+		r.mu.Unlock()
+	}
 }
 
 func (r *Room) HandleInput(playerID string, dir game.Direction) {
@@ -241,6 +278,81 @@ func (r *Room) HandleInput(playerID string, dir game.Direction) {
 	if r.Game != nil && r.Status == "playing" {
 		r.Game.HandleInput(playerID, dir)
 	}
+}
+
+func (r *Room) Settlement() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.Status = "settlement"
+	r.db.Exec("UPDATE rooms SET status = ? WHERE id = ?", "settlement", r.ID)
+}
+
+func (r *Room) ConfirmReady(playerID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.Status != "settlement" && r.Status != "waiting" {
+		return errors.New("room is not in settlement or waiting state")
+	}
+
+	playerExists := false
+	for _, p := range r.Players {
+		if p.ID == playerID || p.DeviceID == playerID {
+			playerExists = true
+			break
+		}
+	}
+	if !playerExists {
+		return errors.New("player not found in room")
+	}
+
+	_, err := r.db.Exec(
+		"UPDATE room_players SET is_ready = TRUE WHERE room_id = ? AND (client_id = ? OR device_id = ?)",
+		r.ID, playerID, playerID,
+	)
+	if err != nil {
+		return err
+	}
+
+	for _, p := range r.Players {
+		if p.ID == playerID || p.DeviceID == playerID {
+			p.IsReady = true
+			break
+		}
+	}
+
+	if r.Status == "settlement" && r.CheckAllReady() {
+		r.resetToWaiting()
+	} else {
+		r.broadcastRoomState()
+	}
+
+	return nil
+}
+
+func (r *Room) CheckAllReady() bool {
+	for _, p := range r.Players {
+		if !p.IsReady {
+			return false
+		}
+	}
+	return len(r.Players) > 0
+}
+
+func (r *Room) resetToWaiting() {
+	r.Status = "waiting"
+	r.Game = nil
+	r.Rankings = nil
+
+	r.db.Exec("UPDATE room_players SET is_ready = FALSE WHERE room_id = ?", r.ID)
+	r.db.Exec("UPDATE rooms SET status = 'waiting' WHERE id = ?", r.ID)
+
+	for _, p := range r.Players {
+		p.IsReady = false
+	}
+
+	r.broadcastRoomState()
 }
 
 func (r *Room) broadcastRoomState() {
@@ -260,7 +372,12 @@ func (r *Room) broadcastGameState(state game.GameState) {
 		Type: ws.MsgGameState,
 		Data: data,
 	}
+	log.Printf("Broadcasting game state to room %s: %d snakes, status: %s", r.ID, len(state.Snakes), state.Status)
 	r.hub.BroadcastToRoom(r.ID, msg)
+}
+
+func (r *Room) BroadcastGameState(state game.GameState) {
+	r.broadcastGameState(state)
 }
 
 func (r *Room) broadcastGameOver(rankings []game.PlayerRank) {
@@ -272,6 +389,10 @@ func (r *Room) broadcastGameOver(rankings []game.PlayerRank) {
 	r.hub.BroadcastToRoom(r.ID, msg)
 }
 
+func (r *Room) BroadcastGameOver(rankings []game.PlayerRank) {
+	r.broadcastGameOver(rankings)
+}
+
 func (r *Room) GetState() map[string]interface{} {
 	return map[string]interface{}{
 		"id":       r.ID,
@@ -279,6 +400,31 @@ func (r *Room) GetState() map[string]interface{} {
 		"players":  r.Players,
 		"status":   r.Status,
 	}
+}
+
+func (r *Room) notifyAllReturnToLobby() {
+	msg := ws.Message{
+		Type: ws.MsgRoomState,
+		Data: json.RawMessage(`{"status":"destroyed"}`),
+	}
+	r.hub.BroadcastToRoom(r.ID, msg)
+}
+
+func (r *Room) TransferHost() bool {
+	for _, p := range r.Players {
+		if !p.IsHost {
+			p.IsHost = true
+			r.db.Exec("UPDATE room_players SET is_host = TRUE WHERE room_id = ? AND client_id = ?", r.ID, p.ID)
+			r.db.Exec("UPDATE rooms SET host_device_id = ? WHERE id = ?", p.DeviceID, r.ID)
+			log.Printf("Host transferred to %s in room %s", p.ID, r.ID)
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Room) BroadcastRoomState() {
+	r.broadcastRoomState()
 }
 
 type Manager struct {
@@ -301,6 +447,7 @@ func NewManager(hub *ws.Hub, dbPath string) (*Manager, error) {
 		status TEXT NOT NULL DEFAULT 'waiting',
 		settings TEXT,
 		max_players INTEGER DEFAULT 8,
+		host_device_id TEXT,
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 	);
 	`
@@ -318,6 +465,7 @@ func NewManager(hub *ws.Hub, dbPath string) (*Manager, error) {
 		username TEXT NOT NULL,
 		color TEXT,
 		is_host BOOLEAN DEFAULT FALSE,
+		is_ready BOOLEAN DEFAULT FALSE,
 		joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		FOREIGN KEY (room_id) REFERENCES rooms(id),
 		UNIQUE(room_id, client_id)
@@ -335,22 +483,19 @@ func NewManager(hub *ws.Hub, dbPath string) (*Manager, error) {
 		db:    db,
 	}
 
-	// 服务启动时清空房间表
-	m.clearRoomsOnStartup()
+	// Migration: add host_device_id if not exists
+	_, err = db.Exec("ALTER TABLE rooms ADD COLUMN host_device_id TEXT")
+	if err != nil && !strings.Contains(err.Error(), "duplicate column") {
+		log.Printf("Migration note: %v", err)
+	}
+
+	// Migration: add is_ready if not exists
+	_, err = db.Exec("ALTER TABLE room_players ADD COLUMN is_ready BOOLEAN DEFAULT FALSE")
+	if err != nil && !strings.Contains(err.Error(), "duplicate column") {
+		log.Printf("Migration note: %v", err)
+	}
 
 	return m, nil
-}
-
-func (m *Manager) clearRoomsOnStartup() {
-	_, err := m.db.Exec("DELETE FROM room_players")
-	if err != nil {
-		log.Printf("Error clearing room_players table: %v", err)
-	}
-	_, err = m.db.Exec("DELETE FROM rooms")
-	if err != nil {
-		log.Printf("Error clearing rooms table: %v", err)
-	}
-	log.Printf("Cleared rooms and room_players tables on startup")
 }
 
 func (m *Manager) GetOrCreateRoom(roomID string) *Room {
@@ -416,6 +561,35 @@ func (m *Manager) GetRoomList() []map[string]interface{} {
 	return list
 }
 
+func (m *Manager) DestroyRoom(roomID string) {
+	m.mu.Lock()
+
+	room, exists := m.rooms[roomID]
+	if !exists {
+		m.mu.Unlock()
+		return
+	}
+
+	// Clear room_id for all users in this room
+	m.db.Exec("UPDATE users SET room_id = NULL WHERE room_id = ?", roomID)
+
+	// Delete room players
+	m.db.Exec("DELETE FROM room_players WHERE room_id = ?", roomID)
+
+	// Delete room
+	m.db.Exec("DELETE FROM rooms WHERE id = ?", roomID)
+
+	// Remove from memory
+	delete(m.rooms, roomID)
+
+	m.mu.Unlock()
+
+	// Notify all clients in room
+	room.notifyAllReturnToLobby()
+
+	log.Printf("Room %s destroyed", roomID)
+}
+
 func (m *Manager) RemoveRoom(roomID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -445,6 +619,71 @@ func (m *Manager) broadcastRoomList() {
 // OnRoomChanged 在房间状态变化时调用
 func (m *Manager) OnRoomChanged() {
 	m.broadcastRoomList()
+}
+
+func (m *Manager) RestoreRoom(deviceID string) *Room {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var roomID string
+	err := m.db.QueryRow("SELECT room_id FROM users WHERE device_id = ?", deviceID).Scan(&roomID)
+	if err != nil || roomID == "" {
+		return nil
+	}
+
+	room, exists := m.rooms[roomID]
+	if !exists {
+		room = m.restoreRoomFromDB(roomID)
+		if room == nil {
+			m.db.Exec("UPDATE users SET room_id = NULL WHERE device_id = ?", deviceID)
+			return nil
+		}
+	}
+
+	return room
+}
+
+func (m *Manager) restoreRoomFromDB(roomID string) *Room {
+	var status string
+	var settingsJSON string
+	var hostDeviceID string
+
+	err := m.db.QueryRow(
+		"SELECT status, settings, host_device_id FROM rooms WHERE id = ?", roomID,
+	).Scan(&status, &settingsJSON, &hostDeviceID)
+	if err != nil {
+		return nil
+	}
+
+	var settings game.GameSettings
+	json.Unmarshal([]byte(settingsJSON), &settings)
+
+	room := &Room{
+		ID:       roomID,
+		Settings: settings,
+		Status:   status,
+		hub:      m.hub,
+		db:       m.db,
+	}
+
+	rows, err := m.db.Query(
+		"SELECT client_id, device_id, username, color, is_host, is_ready FROM room_players WHERE room_id = ?", roomID,
+	)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var p Player
+		rows.Scan(&p.ID, &p.DeviceID, &p.Name, &p.Color, &p.IsHost, &p.IsReady)
+		room.Players = append(room.Players, &p)
+	}
+
+	m.rooms[roomID] = room
+	log.Printf("Room %s restored from database", roomID)
+
+	return room
 }
 
 func (m *Manager) Close() error {
