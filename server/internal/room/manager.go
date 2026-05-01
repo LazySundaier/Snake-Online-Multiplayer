@@ -169,6 +169,7 @@ func (r *Room) RemovePlayer(playerID string) {
 	// 如果房间为空，标记为finished但不销毁（由调用方决定）
 	if len(r.Players) == 0 {
 		r.Status = "finished"
+		r.db.Exec("UPDATE rooms SET status = ? WHERE id = ?", "finished", r.ID)
 		return
 	}
 
