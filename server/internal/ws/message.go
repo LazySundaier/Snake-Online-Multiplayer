@@ -12,6 +12,7 @@ const (
 	MsgStartGame      MessageType = "start_game"
 	MsgPlayerInput    MessageType = "player_input"
 	MsgChatMessage    MessageType = "chat_message"
+	MsgPlayerConfirm  MessageType = "player_confirm"
 
 	// Server -> Client
 	MsgRoomState  MessageType = "room_state"

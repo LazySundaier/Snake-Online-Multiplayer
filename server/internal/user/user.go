@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strings"
 	"sync"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -14,6 +15,7 @@ import (
 type User struct {
 	DeviceID string `json:"deviceId"`
 	Username string `json:"username"`
+	RoomID   string `json:"roomId,omitempty"`
 }
 
 type Manager struct {
@@ -31,11 +33,18 @@ func NewManager(dbPath string) (*Manager, error) {
 	createTable := `
 	CREATE TABLE IF NOT EXISTS users (
 		device_id TEXT PRIMARY KEY,
-		username TEXT NOT NULL UNIQUE
+		username TEXT NOT NULL UNIQUE,
+		room_id TEXT
 	);
 	`
 	if _, err := db.Exec(createTable); err != nil {
 		return nil, err
+	}
+
+	// Migration: add room_id if not exists
+	_, err = db.Exec("ALTER TABLE users ADD COLUMN room_id TEXT")
+	if err != nil && !strings.Contains(err.Error(), "duplicate column") {
+		log.Printf("Migration note: %v", err)
 	}
 
 	log.Printf("User database initialized at %s", dbPath)
@@ -47,9 +56,13 @@ func (m *Manager) GetUser(deviceID string) *User {
 	defer m.mu.RUnlock()
 
 	var user User
-	err := m.db.QueryRow("SELECT device_id, username FROM users WHERE device_id = ?", deviceID).Scan(&user.DeviceID, &user.Username)
+	var roomID sql.NullString
+	err := m.db.QueryRow("SELECT device_id, username, room_id FROM users WHERE device_id = ?", deviceID).Scan(&user.DeviceID, &user.Username, &roomID)
 	if err != nil {
 		return nil
+	}
+	if roomID.Valid {
+		user.RoomID = roomID.String
 	}
 	return &user
 }
