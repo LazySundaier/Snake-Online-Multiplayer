@@ -25,7 +25,7 @@ export function GameCanvas() {
     if (!rendererRef.current || !gameState) return
     
     const render = () => {
-      rendererRef.current!.render(gameState, myPlayerId)
+      rendererRef.current!.render(gameState)
       requestAnimationFrame(render)
     }
     

@@ -1,5 +1,5 @@
 import { CONFIG, THEMES, FOOD_TYPES } from './constants'
-import { GameState, Snake, Food, Obstacle, Position } from './types'
+import type { GameState, Snake, Food, Obstacle, Position } from './types'
 
 type Theme = typeof THEMES.cyber
 
@@ -7,10 +7,8 @@ export class GameRenderer {
   private ctx: CanvasRenderingContext2D
   private theme: Theme
   private cellSize: number
-  private particles: any[] = []
-  private trail: any[] = []
-  private scorePopups: any[] = []
-  
+
+
   constructor(ctx: CanvasRenderingContext2D, theme: Theme = THEMES.cyber) {
     this.ctx = ctx
     this.theme = theme
@@ -43,7 +41,7 @@ export class GameRenderer {
     }
   }
   
-  drawSnake(snake: Snake, isMySnake: boolean = false) {
+  drawSnake(snake: Snake) {
     if (!snake.alive) return
     
     snake.body.forEach((segment, index) => {
@@ -155,7 +153,7 @@ export class GameRenderer {
     this.ctx.strokeRect(x + 1, y + 1, size, size)
   }
   
-  render(state: GameState, myPlayerId: string | null) {
+  render(state: GameState) {
     this.clear()
     this.drawGrid(state.snakes[0]?.body.length > 0 ? 20 : 20) // TODO: 从设置获取
     
@@ -163,7 +161,7 @@ export class GameRenderer {
     state.food.forEach(f => this.drawFood(f))
     
     state.snakes.forEach(snake => {
-      this.drawSnake(snake, snake.id === myPlayerId)
+      this.drawSnake(snake)
     })
   }
   
