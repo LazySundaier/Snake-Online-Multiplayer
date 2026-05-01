@@ -6,11 +6,12 @@ import (
 )
 
 type Hub struct {
-	clients    map[*Client]bool
-	Broadcast  chan []byte
-	Register   chan *Client
-	Unregister chan *Client
-	mu         sync.RWMutex
+	clients      map[*Client]bool
+	Broadcast    chan []byte
+	Register     chan *Client
+	Unregister   chan *Client
+	OnUnregister func(client *Client)
+	mu           sync.RWMutex
 }
 
 func NewHub() *Hub {
@@ -37,6 +38,9 @@ func (h *Hub) Run() {
 				close(client.send)
 			}
 			h.mu.Unlock()
+			if h.OnUnregister != nil {
+				h.OnUnregister(client)
+			}
 
 		case message := <-h.Broadcast:
 			h.mu.RLock()

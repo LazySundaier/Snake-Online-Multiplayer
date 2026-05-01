@@ -299,7 +299,13 @@ func handleMessage(client *ws.Client, msg ws.Message, manager *room.Manager) {
 			}
 		} else {
 			r.RemovePlayer(playerID)
-			r.BroadcastRoomState()
+
+			// 检查房间是否为空
+			if r.GetPlayerCount() == 0 {
+				manager.DestroyRoom(roomID)
+			} else {
+				r.BroadcastRoomState()
+			}
 		}
 
 		client.SetRoomID("")
